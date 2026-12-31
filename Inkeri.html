@@ -1,0 +1,148 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Inkeri Toolkit · 0.3.0</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#153e35;font:16px system-ui}
+main,header{max-width:1120px;margin:auto;padding:20px 4%}header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{border-bottom:1px solid #d5dad1}strong{font: bold 26px Georgia;margin-right:auto}
+button,select,input{font:inherit;color:inherit;background:white;border:1px solid #c5d1c9;border-radius:10px;padding:11px 15px;max-width:100%}
+button,select{cursor:pointer}button:hover,button:focus-visible{border-color:#b05b2c;box-shadow:0 2px 6px #153e3520}
+#open,.active{background:#164f42;color:white}h1{font:clamp(29px,5vw,46px) Georgia;margin:12px 0;overflow-wrap:anywhere}
+small,footer{font-size:14px;color:#516c62}footer{margin-top:22px}#msg{color:#963e1b}
+#tree{background:radial-gradient(#ccd6ce 0.8px,transparent 1px) 0 0/18px 18px,#edf0e8;border:1px solid #d5dad1;border-radius:18px;margin-top:18px;padding:20px 10px}
+.row{justify-content:center;position:relative}.row button{width:205px;overflow-wrap:anywhere;padding:14px;font:19px Georgia}
+span{display:block;font:13px system-ui;margin-top:5px;opacity:.85}
+h2{text-align:center;text-transform:uppercase;letter-spacing:2px;font-size:12px;color:#516c62;margin:0 0 10px}
+.line{width:2px;height:24px;background:#a58355;margin:5px auto}
+#search{flex:1;min-width:130px}#results{display:grid;gap:4px;max-height:220px;overflow:auto}#results button{text-align:left}
+@media(max-width:550px){.row button{width:calc(50% - 6px);font-size:16px;padding:10px 5px}header{padding:14px}strong{width:100%}#tree{padding:15px 6px}}
+</style>
+<header><strong>Inkeri <small>Toolkit 0.3</small></strong><button id="demo"></button><button id="open"></button>
+<input hidden type="file" id="file" accept=".ged,.gedcom,.txt"><select id="lang" aria-label="Language"><option value="ru">Русский</option><option value="fi">Suomi</option><option value="en">English</option></select></header>
+<main><small id="status"></small><h1 id="title"></h1><nav><button id="back">←</button><input id="search" type="search" autocomplete="off"><button id="all"></button></nav>
+<div id="results"></div><div role="alert" id="msg"></div><section id="tree"></section><footer id="info"></footer></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const words={
+ru:['Пример','Открыть GEDCOM','Человек в базе','Поиск по имени или ID','Все','Родители','Дети','Партнёры','Назад','Выберите родственника для перехода. Данные остаются в браузере.','Не удалось прочитать GEDCOM. Проверьте формат UTF-8 и уникальность ID.','Нет совпадений','Пропущено ссылок','Открытый файл'],
+fi:['Esimerkki','Avaa GEDCOM','Henkilöitä','Hae nimellä tai tunnuksella','Kaikki','Vanhemmat','Lapset','Puolisot','Takaisin','Siirry sukulaiseen valitsemalla kortti. Tiedot pysyvät selaimessa.','GEDCOM-tiedoston luku epäonnistui. Tarkista UTF-8 ja tunnukset.','Ei osumia','Ohitettuja viitteitä','Avattu tiedosto'],
+en:['Demo','Open GEDCOM','People','Search by name or ID','All','Parents','Children','Partners','Back','Select a relative to navigate. Data stays in your browser.','Cannot read GEDCOM. Check UTF-8 encoding and unique IDs.','No matches','Skipped pointers','Opened file']};
+function person(id,name,birth='',place='',death=''){
+ return {id,name,birth,place,death,parents:new Set(),children:new Set(),partners:new Set()};
+}
+function connect(db,adults,kids){
+ for(const a of adults){
+  for(const b of adults)if(a!==b)db.get(a).partners.add(b);
+  for(const c of kids)if(a!==c){db.get(a).children.add(c);db.get(c).parents.add(a)}
+ }
+}
+function parse(text){
+ const db=new Map(), families=new Map(),refs=[];
+ let p,f,event,miss=0;
+ for(const line of text.replace(/^\uFEFF/,'').split(/\r\n?|\n/)){
+  const m=line.trim().match(/^(\d+)\s+(?:(@[^@\s]+@)\s+)?(\w+)(?:\s+(.*))?$/);
+  if(!m)continue;
+  const [,level,id,tag,v='']=m;
+  if(level==='0'){
+   p=f=event=null;
+   if(!id)continue;
+   if(db.has(id)||families.has(id))throw Error();
+   if(tag==='INDI')db.set(id,p=person(id,''));
+   if(tag==='FAM')families.set(id,f={adults:new Set(),kids:new Set()});
+  }else if(level==='1'){
+   event=tag;
+   if(p){
+    if(tag==='NAME'&&!p.name)p.name=v.replaceAll('/','').replace(/^@@/,'@').trim();
+    if(tag==='FAMC'||tag==='FAMS')refs.push([v,tag==='FAMC'?'kids':'adults',p.id]);
+   }
+   if(f&&['HUSB','WIFE','CHIL'].includes(tag)){
+    if(!v||v==='@VOID@')miss++;
+    else f[tag==='CHIL'?'kids':'adults'].add(v);
+   }
+  }else if(level==='2'&&p){
+   if(event==='BIRT'&&tag==='DATE')p.birth=v;
+   if(event==='BIRT'&&tag==='PLAC')p.place=v;
+   if(event==='DEAT'&&tag==='DATE')p.death=v;
+  }
+ }
+ if(!db.size)throw Error();
+ for(const [id,k,x] of refs)if(families.has(id))families.get(id)[k].add(x);else miss++;
+ for(const {adults,kids} of families.values()){
+  for(const group of [adults,kids])for(const x of group)if(!db.has(x)){group.delete(x);miss++}
+  connect(db,adults,kids);
+ }
+ return {db,miss};
+}
+let db,focusId,trail=[],demo,miss,show=false,seq=0;
+const t=i=>words[$('lang').value][i];
+function load(data,isDemo){
+ db=data.db;miss=data.miss;demo=isDemo;trail=[];focusId=db.keys().next().value;
+ $('msg').textContent='';reset();draw();
+}
+function sample(){
+ seq++;
+ const d=new Map();
+ for(const [name,birth,place,death] of [
+ ['Aino Saloranta','1882','Koivula','1954'],['Elias Saloranta','1852','Koivula','1911'],
+ ['Liisa Metsä','1856','Lehtola','1927'],['Otto Laine','1878','Saarela','1943'],
+ ['Mira Laine','1903','Saarela','1980'],['Vilho Laine','1906','Saarela','1987'],
+ ['Helmi Laine','1930','Kivilahti','2002'],['Onni Saloranta','1885','Koivula','1960']]){
+  let id='D'+d.size;d.set(id,person(id,name,birth,place,death));
+ }
+ connect(d,['D1','D2'],['D0','D7']);connect(d,['D0','D3'],['D4','D5']);connect(d,['D5'],['D6']);
+ load({db:d,miss:0},true);
+}
+function reset(){show=false;$('search').value='';$('results').replaceChildren()}
+function card(id,selected=false,list=false){
+ const p=db.get(id),b=document.createElement('button'),s=document.createElement('span');
+ b.textContent=p.name||id;
+ s.textContent=[[p.birth,p.death].filter(Boolean).join(' – '),p.place,list?id:''].filter(Boolean).join(' · ');
+ if(!p.birth&&p.death)s.textContent='† '+s.textContent;
+ b.append(s);b.title=id;
+ if(selected){b.className='active';b.disabled=true}
+ else b.onclick=()=>{if(id!==focusId)trail.push(focusId);focusId=id;reset();draw()};
+ return b;
+}
+function results(){
+ const q=$('search').value.trim().toLowerCase(),el=$('results');el.replaceChildren();
+ if(!show&&!q)return;
+ for(const [id,p] of db)if((p.name+' '+id).toLowerCase().includes(q))el.append(card(id,false,true));
+ if(!el.childElementCount)el.textContent=t(11);
+}
+function draw(){
+ document.documentElement.lang=$('lang').value;
+ $('demo').textContent=t(0);$('open').textContent=t(1);$('all').textContent=t(4);
+ $('status').textContent=[demo?t(0):t(13),t(2)+' '+db.size,miss?t(12)+' '+miss:''].filter(Boolean).join(' · ');
+ $('search').placeholder=t(3);$('back').disabled=!trail.length;$('back').ariaLabel=t(8);
+ $('info').textContent=t(9);
+ const p=db.get(focusId),tree=$('tree');tree.replaceChildren();
+ $('title').textContent=p.name||p.id;
+ function row(ids,label,active=false){
+  if(label){const h=document.createElement('h2');h.textContent=t(label);tree.append(h)}
+  const r=document.createElement('div');r.className='row';
+  for(const id of ids)r.append(card(id,active));
+  tree.append(r);
+ }
+ function line(){const l=document.createElement('div');l.className='line';tree.append(l)}
+ if(p.parents.size){row(p.parents,5);line()}
+ row([focusId],0,true);
+ if(p.children.size){line();row(p.children,6)}
+ if(p.partners.size){tree.append(document.createElement('hr'));row(p.partners,7)}
+ results();
+}
+$('lang').onchange=draw;$('demo').onclick=sample;$('open').onclick=()=>$('file').click();
+$('all').onclick=()=>{show=!show;$('search').value='';results()};
+$('search').oninput=()=>{show=false;results()};
+$('back').onclick=()=>{focusId=trail.pop();reset();draw()};
+$('file').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ const token=++seq;e.target.value='';
+ try{
+  const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+  if(token===seq)load(parse(text),false);
+ }catch{if(token===seq)$('msg').textContent=t(10)}
+};
+sample();
+</script></html>

@@ -1,4 +1,12 @@
-# Inkeri Toolkit 0.2.0
+# Inkeri Toolkit 0.3.0
+
+## Offline viewer
+
+Download Inkeri.html and open the saved file in a modern browser with JavaScript enabled. No server, Python installation or internet connection is required. Switch between English, Finnish and Russian. Explore the fictional four-generation demo or open a UTF-8 GEDCOM file. Search by name or ID, select a relative to center the view, and use the arrow to return. All lists everyone, including disconnected branches. Reloading clears the import.
+
+This is a read-only, person-centered view. It reads INDI names, birth dates and places, death dates and FAM relationships (HUSB, WIFE, CHIL, FAMS, FAMC). Dates remain as written. Family members are shown as recorded, without distinguishing adoption or biological parentage. Partners need not be married. Missing pointers are counted. Unsupported tags including notes, sources and media are ignored. Convert legacy encodings to UTF-8 first. Keep the original file. The viewer does not edit or validate the full GEDCOM standard.
+
+The Python checks and exports below remain command-line tools. Optional viewer smoke tests use Playwright for Python with Chromium (run python smoke_viewer.py).
 
 Check genealogy tables before importing or sharing them. Runs locally with Python 3.9+ and the standard library. No network calls, edits or identity matching.
 
@@ -35,7 +43,7 @@ This release does not validate historical evidence, event provenance or biologic
 
 MIT license.
 
-## Family tools in 0.2.0
+## Family tools
 
     python inkeri.py example --alias Kallin=Kallinen --export output
     dot -Tsvg output/tree.dot -o output/tree.svg
