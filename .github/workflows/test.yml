@@ -1,0 +1,20 @@
+name: Tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cmp Inkeri.html docs/index.html
+      - run: python -m unittest -v
+      - run: python -m pip install playwright==1.51.0 pymupdf==1.25.4
+      - run: python -m playwright install --with-deps chromium
+      - run: python smoke_viewer.py

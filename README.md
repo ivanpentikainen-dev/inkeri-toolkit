@@ -1,75 +1,36 @@
-# Inkeri Toolkit 0.5.1
+# Inkeri Toolkit
 
-[Open the live viewer](https://ivanpentikainen-dev.github.io/inkeri-toolkit/)
+Explore a family tree one branch at a time. Open a GEDCOM file, find a relative and print just their branch. The viewer runs in your browser and keeps imported files on your device.
 
-## Working with branches
+**[Try the fictional family](https://ivanpentikainen-dev.github.io/inkeri-toolkit/)** · [Offline viewer](https://github.com/ivanpentikainen-dev/inkeri-toolkit/raw/main/Inkeri.html) · [Suomeksi](guide/fi.md) · [По-русски](guide/ru.md)
 
-The largest connected family opens first. Select a group in the dropdown or search all people by ID or name. Isolated people are listed individually. Branch numbers are local to the current file.
+![Four generations of a fictional family in the Inkeri viewer](guide/tree.png)
 
-Prefer tree.json from the CSV export to keep IDs, original date text and link assessments. Expand the source relationships below the graph for the selected person. Each entry shows its source row, endpoints, role and original confidence, including rejected hypotheses. Only rows with two known distinct IDs are retained. The viewer does not adjudicate or edit those assessments. Older JSON without evidence remains readable. Reimport the CSV to recover confidence or correct partner assumptions in legacy exports.
+## First steps
 
-## Offline viewer
+1. Open the demo and select English in the top right. Search for **Laine** and select Vilho. Use the arrow to return.
+2. Choose **Open GEDCOM / JSON** to read a UTF-8 GEDCOM or an Inkeri JSON file. The largest family opens first. Choose another branch from the list or search across all branches by name or ID.
+3. Select a person and choose **Edit**. Use **Save JSON** before leaving. Reopen this file to resume. Keep the original GEDCOM because notes, media and sources are outside the viewer's import subset.
+4. Choose **PDF** and save as PDF in the browser print dialog. Use A3 landscape. The number beside PDF shows the sheet count for the selected branch.
 
-Download Inkeri.html and open the saved file in a modern browser with JavaScript enabled. No server, Python installation or internet connection is required. Switch between English, Finnish and Russian. Explore the fictional four-generation demo or open a UTF-8 GEDCOM file. Search by name or ID, select a relative to center the view, and use the arrow to return. All lists everyone, including disconnected branches. Reloading clears the import.
+<details>
+<summary>See search results for Laine</summary>
 
-The interactive view shows multiple generations. It reads INDI names, birth dates and places, death dates and FAM relationships (HUSB, WIFE, CHIL, FAMS, FAMC). Dates remain as written. Family members are shown as recorded, without distinguishing adoption or biological parentage. Only explicit MARR events other than MARR N establish a spouse link on GEDCOM import. Shared children alone do not. Missing pointers are counted. Unsupported tags including notes, sources and media are ignored. Convert legacy encodings to UTF-8 first. Keep the original file. The viewer does not rewrite GEDCOM or validate the full standard.
+![Search across the demo family](guide/search.png)
 
-The Python checks and exports below remain command-line tools. Optional viewer smoke tests use PyMuPDF and Playwright for Python with Chromium (run python smoke_viewer.py).
+</details>
 
-Check genealogy tables before importing or sharing them. Runs locally with Python 3.9+ and the standard library. No network calls, edits or identity matching.
+## Reading the evidence
 
-From the extracted folder run:
+Solid lines lead from parents to children. A dashed line indicates a partner link. GEDCOM imports require an explicit marriage event for that line. Shared parenthood alone does not establish a marriage. An absent line does not rule one out.
 
-    python inkeri.py example
+For projects using CSV tables, the Python tools check identifiers, dates and links. They flag potential duplicates for review without merging records. Open the exported tree.json to inspect the recorded confidence for each link, including rejected hypotheses.
+
+    python inkeri.py example --export output
     python -m unittest -v
 
-The fictional example should return two people, one event, one link and no issues.
+[CSV formats, GEDCOM limits and printing](guide/technical.md) · [Automated checks](https://github.com/ivanpentikainen-dev/inkeri-toolkit/actions/workflows/test.yml) · [MIT license](LICENSE)
 
-## Check your own directory
+## Reporting problems
 
-    python inkeri.py my_folder > report.json
-
-Use UTF-8 comma-separated CSV with a header. Extra columns are allowed.
-
-| File | Required columns | Optional |
-| --- | --- | --- |
-| people.csv | ID | birth, death or Рождение, Смерть |
-| events.csv | Ref | Any event details |
-| links.csv | row, A, B | Relationship and evidence |
-
-Keys are case-sensitive after trimming whitespace. A and B normally refer to person IDs. Checks cover duplicate or missing keys, inconsistent row widths, self-links, missing people and deaths before births. Dates use YYYY-MM-DD or DD.MM.YYYY. Partial, approximate and unrecognized nonempty dates are counted in unparsed_dates and excluded from chronological checks.
-
-For tables mixing IDs such as P123 with narrative descriptions:
-
-    python inkeri.py my_folder --id-pattern "P[0-9]+"
-
-Unknown nonempty references outside this pattern appear in non_id_fields for manual review. This can include mistyped IDs. Blank or missing in-pattern references remain issues. Use strict mode first.
-
-JSON line numbers refer to the last physical line of each record, including the header. unique_keys counts first occurrences of nonempty keys in correctly sized records. Exit status 0 means no issues, 1 means issues or family warnings found, 2 means input or command error. Review non_id_fields and unparsed_dates even on success. Reports omit names and raw field values.
-
-This release does not validate historical evidence, event provenance or biological relationships. It does not merge people. Use fictional data in bug reports.
-
-MIT license.
-
-## Family tools
-
-    python inkeri.py example --alias Kallin=Kallinen --export output
-    dot -Tsvg output/tree.dot -o output/tree.svg
-
-Only the second command requires Graphviz. Open the SVG in a browser. Use a new directory each time. Exports contain personal data, including isolated individuals. Keep them private.
-
-Use name or Имя нормализованное in people.csv. Matching compares full names ignoring case, hyphens and apostrophes. Repeat --alias for historical spellings of the last word. Aliases apply once. Different parsed birth dates exclude a match. Name-only matches may be unrelated. No records are merged.
-
-In links.csv use relationship or Отношение. A is the parent and B the child for parent, father, mother, отец and мать. If confidence or Достоверность exists, only documented or документально qualifies. Without a confidence column all recognized parent rows are trusted. Use spouse or супруг for an explicit marriage. Narrative references and uncertain links are excluded from the drawn graph. Inspect skipped_links and non_id_fields before relying on output.
-
-Cycles, conflicting parental roles, over two parents, a parent born on or after the child, or a child born over 310 days after a parent's death trigger review and block export, as do structural issues. These checks cover full dates only.
-
-The GEDCOM 7 subset includes names, dates, parent families and explicit marriages. Partial years and months support a leading ~ (ABT). Other nonstandard dates are preserved in DATE/PHRASE. None and null are missing values. GEDCOM omits sources, confidence and original IDs. Literal slashes in names become full-width slashes. Generic parents fill unused HUSB/WIFE slots in ID order without a SEX assertion. Some importers may infer gender or partnerships from these slots. Prefer DOT for ambiguous cases. Do not use this export as an archival backup.
-
-## Editing and printing in 0.5
-
-Select any card, then Edit. Save JSON downloads the current names, birth and death details and family links. Open that JSON to resume. Keep downloads private. Unsaved changes can be lost when closing the browser. The original GEDCOM remains unchanged. JSON is a working copy of the supported fields only.
-
-Drag or scroll to pan, use + and − to zoom and Fit to reset. Solid lines connect parents to children, dashed lines indicate partners. Generations are inferred from relationships. Conflicting generations, cycles and large trees can produce overlapping connectors. Select PDF and choose Save as PDF in the browser print dialog. Only the selected branch prints. A3 landscape pages are numbered across each row and then down. Lines may continue onto the next sheet. Names wrap within cards.
-
-The static Pages entry point docs/index.html is identical to Inkeri.html. No network access is required after opening.
+[Open an issue](https://github.com/ivanpentikainen-dev/inkeri-toolkit/issues/new) with your browser, language, steps and expected result. Please use the fictional demo or invented records. Public issues are visible to everyone.
