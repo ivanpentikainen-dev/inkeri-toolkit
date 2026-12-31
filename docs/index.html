@@ -1,0 +1,290 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Inkeri Toolkit · 0.4.0</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#153e35;font:16px system-ui}
+main,header{max-width:1120px;margin:auto;padding:20px 4%}header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{border-bottom:1px solid #d5dad1}strong{font: bold 26px Georgia;margin-right:auto}
+button,select,input{font:inherit;color:inherit;background:white;border:1px solid #c5d1c9;border-radius:10px;padding:11px 15px;max-width:100%}
+button,select{cursor:pointer}button:hover,button:focus-visible{border-color:#b05b2c;box-shadow:0 2px 6px #153e3520}
+#open,.active{background:#164f42;color:white}h1{font:clamp(29px,5vw,46px) Georgia;margin:12px 0;overflow-wrap:anywhere}
+small,footer{font-size:14px;color:#516c62}footer{margin-top:22px}#msg{color:#963e1b}
+#tree{background:radial-gradient(#ccd6ce 0.8px,transparent 1px) 0 0/18px 18px,#edf0e8;border:1px solid #d5dad1;border-radius:18px;margin-top:18px;padding:20px 10px}
+.row{justify-content:center;position:relative}.row button{width:205px;overflow-wrap:anywhere;padding:14px;font:19px Georgia}
+span{display:block;font:13px system-ui;margin-top:5px;opacity:.85}
+h2{text-align:center;text-transform:uppercase;letter-spacing:2px;font-size:12px;color:#516c62;margin:0 0 10px}
+.line{width:2px;height:24px;background:#a58355;margin:5px auto}
+#search{flex:1;min-width:130px}#results{display:grid;gap:4px;max-height:220px;overflow:auto}#results button{text-align:left}
+@media(max-width:550px){.row button{width:calc(50% - 6px);font-size:16px;padding:10px 5px}header{padding:14px}strong{width:100%}#tree{padding:15px 6px}}
+#tools{margin-top:12px;gap:6px}#tools button{padding:9px 12px}
+#tree{padding:0;overflow:auto;max-height:68vh;cursor:grab;overscroll-behavior:contain}
+svg{display:block;margin:auto;user-select:none}
+g[role]{cursor:pointer}g[role]:hover rect,g[role]:focus rect{stroke:#b75b27;stroke-width:3}
+dialog{border:none;border-radius:20px;color:inherit;width:min(410px,94%)}dialog::backdrop{background:#102e2899}
+label,label input{display:block;width:100%;margin:7px 0 15px}
+@page{size:A3 landscape;margin:10mm}
+@media print{
+ header,main>:not(#tree),dialog{display:none!important}
+ main,#tree{max-width:none;max-height:none;overflow:visible;margin:0;padding:0;border:none;background:white}
+ #tree svg{width:398mm!important;height:274mm!important}
+}
+</style>
+<header><strong>Inkeri <small>Toolkit 0.4</small></strong><button id="demo"></button><button id="open"></button>
+<input hidden type="file" id="file" accept=".ged,.gedcom,.txt,.json"><select id="lang" aria-label="Language"><option value="ru">Русский</option><option value="fi">Suomi</option><option value="en">English</option></select></header>
+<main><small id="status"></small><h1 id="title"></h1><nav><button id="back">←</button><input id="search" type="search" autocomplete="off"><button id="all"></button></nav>
+<div id="results"></div><div role="alert" id="msg"></div><nav id="tools">
+<button id="minus">−</button><button id="fit"></button><button id="plus">+</button>
+<button id="edit"></button><button id="save"></button><button id="pdf">PDF</button></nav>
+<dialog id="dialog"><form id="form">
+<label><b></b><input required maxlength="160" id="nm"></label>
+<label><b></b><input id="born"></label><label><b></b><input id="where"></label><label><b></b><input id="died"></label>
+<nav><button class="active" id="apply"></button><button id="cancel" type="button"></button></nav>
+</form></dialog>
+<section id="tree"></section><footer id="info"></footer></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const words={
+ru:['Пример','Открыть GEDCOM','Человек в базе','Поиск по имени или ID','Все','Родители','Дети','Партнёры','Назад','Выберите родственника для перехода. Данные остаются в браузере.','Не удалось прочитать GEDCOM. Проверьте формат UTF-8 и уникальность ID.','Нет совпадений','Пропущено ссылок','Открытый файл'],
+fi:['Esimerkki','Avaa GEDCOM','Henkilöitä','Hae nimellä tai tunnuksella','Kaikki','Vanhemmat','Lapset','Puolisot','Takaisin','Siirry sukulaiseen valitsemalla kortti. Tiedot pysyvät selaimessa.','GEDCOM-tiedoston luku epäonnistui. Tarkista UTF-8 ja tunnukset.','Ei osumia','Ohitettuja viitteitä','Avattu tiedosto'],
+en:['Demo','Open GEDCOM','People','Search by name or ID','All','Parents','Children','Partners','Back','Select a relative to navigate. Data stays in your browser.','Cannot read GEDCOM. Check UTF-8 encoding and unique IDs.','No matches','Skipped pointers','Opened file']};
+function person(id,name,birth='',place='',death=''){
+ return {id,name,birth,place,death,parents:new Set(),children:new Set(),partners:new Set()};
+}
+function connect(db,adults,kids){
+ for(const a of adults){
+  for(const b of adults)if(a!==b)db.get(a).partners.add(b);
+  for(const c of kids)if(a!==c){db.get(a).children.add(c);db.get(c).parents.add(a)}
+ }
+}
+function parse(text){
+ const db=new Map(), families=new Map(),refs=[];
+ let p,f,event,miss=0;
+ for(const line of text.replace(/^\uFEFF/,'').split(/\r\n?|\n/)){
+  const m=line.trim().match(/^(\d+)\s+(?:(@[^@\s]+@)\s+)?(\w+)(?:\s+(.*))?$/);
+  if(!m)continue;
+  const [,level,id,tag,v='']=m;
+  if(level==='0'){
+   p=f=event=null;
+   if(!id)continue;
+   if(db.has(id)||families.has(id))throw Error();
+   if(tag==='INDI')db.set(id,p=person(id,''));
+   if(tag==='FAM')families.set(id,f={adults:new Set(),kids:new Set()});
+  }else if(level==='1'){
+   event=tag;
+   if(p){
+    if(tag==='NAME'&&!p.name)p.name=v.replaceAll('/','').replace(/^@@/,'@').trim();
+    if(tag==='FAMC'||tag==='FAMS')refs.push([v,tag==='FAMC'?'kids':'adults',p.id]);
+   }
+   if(f&&['HUSB','WIFE','CHIL'].includes(tag)){
+    if(!v||v==='@VOID@')miss++;
+    else f[tag==='CHIL'?'kids':'adults'].add(v);
+   }
+  }else if(level==='2'&&p){
+   if(event==='BIRT'&&tag==='DATE')p.birth=v;
+   if(event==='BIRT'&&tag==='PLAC')p.place=v;
+   if(event==='DEAT'&&tag==='DATE')p.death=v;
+  }
+ }
+ if(!db.size)throw Error();
+ for(const [id,k,x] of refs)if(families.has(id))families.get(id)[k].add(x);else miss++;
+ for(const {adults,kids} of families.values()){
+  for(const group of [adults,kids])for(const x of group)if(!db.has(x)){group.delete(x);miss++}
+  connect(db,adults,kids);
+ }
+ return {db,miss};
+}
+let db,focusId,trail=[],demo,miss,show=false,seq=0;
+const t=i=>words[$('lang').value][i];
+function load(data,isDemo){
+ dirty=false;db=data.db;miss=data.miss;demo=isDemo;trail=[];focusId=db.keys().next().value;
+ $('msg').textContent='';reset();draw();
+}
+function sample(){
+ seq++;
+ const d=new Map();
+ for(const [name,birth,place,death] of [
+ ['Aino Saloranta','1882','Koivula','1954'],['Elias Saloranta','1852','Koivula','1911'],
+ ['Liisa Metsä','1856','Lehtola','1927'],['Otto Laine','1878','Saarela','1943'],
+ ['Mira Laine','1903','Saarela','1980'],['Vilho Laine','1906','Saarela','1987'],
+ ['Helmi Laine','1930','Kivilahti','2002'],['Onni Saloranta','1885','Koivula','1960']]){
+  let id='D'+d.size;d.set(id,person(id,name,birth,place,death));
+ }
+ connect(d,['D1','D2'],['D0','D7']);connect(d,['D0','D3'],['D4','D5']);connect(d,['D5'],['D6']);
+ load({db:d,miss:0},true);
+}
+function reset(){show=false;$('search').value='';$('results').replaceChildren()}
+function card(id,selected=false,list=false){
+ const p=db.get(id),b=document.createElement('button'),s=document.createElement('span');
+ b.textContent=p.name||id;
+ s.textContent=[[p.birth,p.death].filter(Boolean).join(' – '),p.place,list?id:''].filter(Boolean).join(' · ');
+ if(!p.birth&&p.death)s.textContent='† '+s.textContent;
+ b.append(s);b.title=id;
+ if(selected){b.className='active';b.disabled=true}
+ else b.onclick=()=>{if(id!==focusId)trail.push(focusId);focusId=id;reset();draw(true)};
+ return b;
+}
+function results(){
+ const q=$('search').value.trim().toLowerCase(),el=$('results');el.replaceChildren();
+ if(!show&&!q)return;
+ for(const [id,p] of db)if((p.name+' '+id).toLowerCase().includes(q))el.append(card(id,false,true));
+ if(!el.childElementCount)el.textContent=t(11);
+}
+const extra={
+ ru:['Вписать','Изменить','Скачать JSON','Имя','Рождение','Место рождения','Смерть','Применить','Отмена','Перемещайте дерево мышью или пальцем. Сплошная линия ведёт к ребёнку, пунктир соединяет партнёров. Скачайте JSON до закрытия страницы, чтобы сохранить правки. PDF открывает окно печати.','Проверьте связи: обнаружен цикл или конфликт поколений.'],
+ fi:['Sovita','Muokkaa','Lataa JSON','Nimi','Syntymäaika','Syntymäpaikka','Kuolinaika','Käytä','Peruuta','Siirrä puuta vetämällä. Yhtenäinen viiva johtaa lapseen, katkoviiva yhdistää puolisot. Tallenna muutokset lataamalla JSON ennen sulkemista. PDF avaa tulostuksen.','Tarkista sukupolvet ja mahdolliset syklit.'],
+ en:['Fit','Edit','Save JSON','Name','Birth','Birthplace','Death','Apply','Cancel','Drag to pan. Solid lines lead to children, dashed lines connect partners. Download JSON before leaving to keep edits. PDF opens the print dialog.','Check links for cycles or inconsistent generations.']
+};
+const tr=i=>extra[$('lang').value][i];
+let zoom=1,scene,W,H,dirty=false;
+function layout(){
+ const levels=new Map(),rows=new Map();
+ let x=0,bad=false;
+ for(const start of db.keys()){
+  if(levels.has(start))continue;
+  const queue=[start];levels.set(start,0);
+  let min=0;
+  for(let i=0;i<queue.length;i++){
+   const id=queue[i],p=db.get(id),n=levels.get(id);
+   for(const [key,d] of [['partners',0],['children',1],['parents',-1]]){
+    for(const k of p[key]){
+     if(levels.has(k)){if(levels.get(k)!==n+d)bad=true;continue}
+     levels.set(k,n+d);min=Math.min(min,n+d);queue.push(k)
+    }
+   }
+  }
+  const lines=new Map();
+  for(const id of queue){
+   const l=levels.get(id)-min;
+   if(!lines.has(l))lines.set(l,[]);
+   lines.get(l).push(id)
+  }
+  const width=Math.max(...Array.from(lines.values(),r=>r.length))*228;
+  for(const [l,line] of lines)line.forEach((id,i)=>rows.set(id,[x+width/2+(i-(line.length-1)/2)*228+12,76+l*168]));
+  x+=width+34
+ }
+ return {rows,bad,width:x-10,height:Array.from(rows.values()).reduce((a,r)=>Math.max(a,r[1]),0)+76};
+}
+function scale(value,center){
+ const box=$('tree'),old=zoom;
+ zoom=Math.min(3,Math.max(Math.min(.05,box.clientWidth/W),value));
+ scene.style.width=W*zoom+'px';scene.style.height=H*zoom+'px';
+ for(const [k,size,i] of [['scrollLeft','clientWidth',0],['scrollTop','clientHeight',1]]){
+  box[k]=(center?center[i]:(box[k]+box[size]/2)/old)*zoom-box[size]/2
+ }
+}
+function fit(){scale(Math.min(1,$('tree').clientWidth/W,innerHeight*.66/H))}
+function graph(center=false){
+ const box=$('tree'),{rows,bad,width,height}=layout();
+ W=width;H=height;
+ function svg(tag,attrs,parent=scene){
+  const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+  parent.append(node);return node
+ }
+ box.replaceChildren();scene=svg('svg',{viewBox:'0 0 '+W+' '+H},box);
+ for(const [id,p] of db){
+  const [x,y]=rows.get(id);
+  for(const key of p.children){
+   const [u,v]=rows.get(key),mid=(y+v)/2;
+   svg('path',{d:'M'+x+' '+(y+52)+' C'+x+' '+mid+' '+u+' '+mid+' '+u+' '+(v-52),stroke:'#507664',fill:'none','stroke-width':2})
+  }
+  for(const key of p.partners)if(id<key){
+   const [u,v]=rows.get(key);
+   svg('path',{d:'M'+x+' '+(y-52)+' V'+(y-65)+' H'+u+' V'+(v-52),stroke:'#aa632f','stroke-dasharray':'5 3',fill:'none','stroke-width':2})
+  }
+ }
+ for(const [id,p] of db){
+  const [x,y]=rows.get(id),active=id===focusId;
+  const g=svg('g',{transform:'translate('+x+' '+y+')',role:'button',tabindex:0,'aria-label':p.name||id});
+  svg('title',{},g).textContent=[p.name,p.birth,p.place,p.death,id].filter(Boolean).join(' · ');
+  svg('rect',{x:-104,y:-52,width:208,height:104,rx:13,fill:active?'#154f42':'#fffefa',stroke:'#9eb7aa'},g);
+  const dates=(p.birth||'')+(p.death?' † '+p.death:'');
+  [p.name||id,dates,p.place||id].forEach((value,i)=>{
+   const limit=i?24:19;
+   svg('text',{y:-18+i*24,'text-anchor':'middle',fill:active?'white':'#163f36','font-family':i?'system-ui':'Georgia','font-size':i?12:17},g).textContent=value.length>limit?value.slice(0,limit-1)+'…':value
+  });
+  const select=()=>{if(id!==focusId){trail.push(focusId);focusId=id;reset();draw(true)}else $('edit').click()};
+  g.onclick=select;g.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();select()}}
+ }
+ $('info').textContent=tr(9)+(bad?' '+tr(10):'');
+ if(center)scale(zoom,rows.get(focusId));else fit()
+}
+$('plus').onclick=()=>scale(zoom*1.35);
+$('minus').onclick=()=>scale(zoom/1.35);
+$('fit').onclick=fit;
+$('pdf').onclick=()=>window.print();
+let drag;
+const pane=$('tree');
+pane.onpointerdown=e=>{
+ if(e.pointerType==='mouse'&&e.button===0)drag=[e.clientX,e.clientY,pane.scrollLeft,pane.scrollTop]
+};
+pane.onpointermove=e=>{
+ if(!drag||!e.buttons)return;
+ const dx=drag[0]-e.clientX,dy=drag[1]-e.clientY;
+ if(Math.abs(dx)+Math.abs(dy)>4){pane.setPointerCapture(e.pointerId);pane.scrollLeft=drag[2]+dx;pane.scrollTop=drag[3]+dy}
+};
+pane.onpointerup=pane.onpointercancel=()=>drag=null;
+const fields=['nm','born','where','died'],props=['name','birth','place','death'];
+$('edit').onclick=()=>{
+ fields.forEach((k,i)=>{$(k).value=db.get(focusId)[props[i]];$(k).previousElementSibling.textContent=tr(i+3)});
+ $('dialog').showModal()
+};
+$('cancel').onclick=()=>$('dialog').close();
+$('form').onsubmit=e=>{
+ e.preventDefault();if(!$('nm').value.trim())return;
+ fields.forEach((k,i)=>db.get(focusId)[props[i]]=$(k).value.trim());
+ dirty=true;$('dialog').close();draw(true)
+};
+function snapshot(){
+ return JSON.stringify({inkeri:1,people:Array.from(db.values(),p=>({...p,parents:[...p.parents],partners:[...p.partners],children:undefined}))})
+}
+function restore(text){
+ const data=JSON.parse(text),map=new Map();
+ if(data.inkeri!==1||!Array.isArray(data.people)||!data.people.length)throw Error();
+ for(const p of data.people){
+  if(!p.id||map.has(p.id)||!['id',...props].every(k=>typeof p[k]==='string'))throw Error();
+  map.set(p.id,person(p.id,p.name,p.birth,p.place,p.death))
+ }
+ for(const p of data.people){
+  if(!Array.isArray(p.parents)||!Array.isArray(p.partners))throw Error();
+  for(const a of p.parents)connect(map,[a],[p.id]);
+  for(const b of p.partners)connect(map,[p.id,b],[])
+ }
+ return {db:map,miss:0}
+}
+$('save').onclick=()=>{
+ const link=document.createElement('a');link.download='Inkeri.json';
+ link.href=URL.createObjectURL(new Blob([snapshot()],{type:'application/json'}));
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);dirty=false
+};
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}};
+function discard(){return !dirty||confirm({ru:'Отменить несохранённые изменения?',fi:'Hylätäänkö tallentamattomat muutokset?',en:'Discard unsaved edits?'}[$('lang').value])}
+
+function draw(center=false){
+ document.documentElement.lang=$('lang').value;
+ $('demo').textContent=t(0);$('open').textContent=t(1)+' / JSON';$('all').textContent=t(4);
+ $('status').textContent=[demo?t(0):t(13),t(2)+' '+db.size,miss?t(12)+' '+miss:''].filter(Boolean).join(' · ');
+ $('search').placeholder=t(3);$('back').disabled=!trail.length;$('back').ariaLabel=t(8);
+ $('info').textContent=t(9);
+ const p=db.get(focusId),tree=$('tree');tree.replaceChildren();
+ $('title').textContent=p.name||p.id;
+ ['fit','edit','save','apply','cancel'].forEach((id,i)=>$(id).textContent=tr([0,1,2,7,8][i]));
+ graph(center);results();
+}
+$('lang').onchange=()=>draw();$('demo').onclick=()=>{if(discard())sample()};$('open').onclick=()=>$('file').click();
+$('all').onclick=()=>{show=!show;$('search').value='';results()};
+$('search').oninput=()=>{show=false;results()};
+$('back').onclick=()=>{focusId=trail.pop();reset();draw(true)};
+$('file').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ const token=++seq;e.target.value='';
+ try{
+  const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+  const data=text.trimStart().startsWith('{')?restore(text):parse(text);
+  if(token===seq&&discard())load(data,false);
+ }catch{if(token===seq)$('msg').textContent=t(10)+' (GEDCOM / Inkeri JSON)'}
+};
+sample();
+</script></html>
