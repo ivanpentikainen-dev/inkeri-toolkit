@@ -1,7 +1,7 @@
 <!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>Inkeri Toolkit · 0.5.0</title>
+<title>Inkeri Toolkit · 0.5.1</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#153e35;font:16px system-ui}
 main,header{max-width:1120px;margin:auto;padding:20px 4%}header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -32,7 +32,7 @@ label,label input{display:block;width:100%;margin:7px 0 15px}
  #pages svg{width:395mm!important;height:260mm!important;overflow:hidden}
 }
 </style>
-<header><strong>Inkeri <small>Toolkit 0.5</small></strong><button id="demo"></button><button id="open"></button>
+<header><strong>Inkeri <small>Toolkit 0.5.1</small></strong><button id="demo"></button><button id="open"></button>
 <input hidden type="file" id="file" accept=".ged,.gedcom,.txt,.json"><select id="lang" aria-label="Language"><option value="ru">Русский</option><option value="fi">Suomi</option><option value="en">English</option></select></header>
 <main><small id="status"></small><h1 id="title"></h1><nav><button id="back">←</button><input id="search" type="search" autocomplete="off"><button id="all"></button></nav>
 <div id="results"></div><div role="alert" id="msg"></div><select id="branches" aria-label="Family"></select><nav id="tools">
@@ -77,7 +77,7 @@ function parse(text){
    event=tag;sub=null;
    if(f&&tag==='MARR'&&v!=='N')f.married=true;
    if(p){
-    if(tag==='NAME'&&!p.name)p.name=v.replaceAll('/','').replace(/^@@/,'@').trim();
+    if(tag==='NAME'&&!p.name)p.name=v.split('/').join('').replace(/^@@/,'@').trim();
     if(tag==='FAMC'||tag==='FAMS')refs.push([v,tag==='FAMC'?'kids':'adults',p.id]);
    }
    if(f&&['HUSB','WIFE','CHIL'].includes(tag)){
@@ -121,7 +121,7 @@ function sample(){
  connect(d,['D1','D2'],['D0','D7']);connect(d,['D0','D3'],['D4','D5']);connect(d,['D5'],['D6']);
  load({db:d,miss:0},true);
 }
-function reset(){show=false;$('search').value='';$('results').replaceChildren()}
+function reset(){show=false;$('search').value='';$('results').textContent=''}
 function card(id,selected=false,list=false){
  const p=db.get(id),b=document.createElement('button'),s=document.createElement('span');
  b.textContent=p.name||id;
@@ -133,7 +133,7 @@ function card(id,selected=false,list=false){
  return b;
 }
 function results(){
- const q=$('search').value.trim().toLowerCase(),el=$('results');el.replaceChildren();
+ const q=$('search').value.trim().toLowerCase(),el=$('results');el.textContent='';
  if(!show&&!q)return;
  for(const [id,p] of db)if((p.name+' '+id).toLowerCase().includes(q))el.append(card(id,false,true));
  if(!el.childElementCount)el.textContent=t(11);
@@ -167,7 +167,7 @@ function components(map){
 }
 function branches(){
  const l=labels(),sel=$('branches');
- sel.replaceChildren();
+ sel.textContent='';
  groups.forEach((g,i)=>{
   const o=document.createElement('option');
   o.value=i;o.textContent=(g.length===1?l[1]:l[0]+' '+(i+1)+' · '+g.length)+' — '+(db.get(g[0]).name||g[0])+' · '+g[0];
@@ -175,7 +175,7 @@ function branches(){
  });
  sel.value=groups.findIndex(g=>g.includes(focusId));
  $('ehead').textContent=l[2];
- const list=$('proof');list.replaceChildren();
+ const list=$('proof');list.textContent='';
  for(const r of evidence){
   if(r.a!==focusId&&r.b!==focusId)continue;
   const item=document.createElement('li');
@@ -190,7 +190,7 @@ function wrapName(name){
  const lines=[];
  for(const token of name.trim().split(/\s+/)){
   let word=token;
-  if(lines.length&&lines.at(-1).length+word.length<23){lines[lines.length-1]+=' '+word;continue}
+  if(lines.length&&lines[lines.length-1].length+word.length<23){lines[lines.length-1]+=' '+word;continue}
   while(word.length>23){lines.push(word.slice(0,23));word=word.slice(23)}
   lines.push(word)
  }
@@ -203,7 +203,7 @@ function tiles(){
  return pages
 }
 function printPages(){
- const holder=$('pages');holder.replaceChildren();
+ const holder=$('pages');holder.textContent='';
  const boxes=tiles();
  boxes.forEach((b,i)=>{
   const sheet=document.createElement('section'),g=scene.cloneNode(true);
@@ -213,7 +213,7 @@ function printPages(){
  })
 }
 window.onbeforeprint=printPages;
-window.onafterprint=()=>$('pages').replaceChildren();
+window.onafterprint=()=>$('pages').textContent='';
 
 function layout(){
  const group=groups.find(g=>g.includes(focusId));
@@ -263,7 +263,7 @@ function graph(center=false){
   for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
   parent.append(node);return node
  }
- box.replaceChildren();scene=svg('svg',{viewBox:'0 0 '+W+' '+H},box);
+ box.textContent='';scene=svg('svg',{viewBox:'0 0 '+W+' '+H},box);
  for(const id of rows.keys()){
   const p=db.get(id);const [x,y]=rows.get(id);
   for(const key of p.children){
@@ -356,7 +356,7 @@ function draw(center=false){
  $('status').textContent=[demo?t(0):t(13),t(2)+' '+db.size,miss?t(12)+' '+miss:''].filter(Boolean).join(' · ');
  $('search').placeholder=t(3);$('back').disabled=!trail.length;$('back').ariaLabel=t(8);
  $('info').textContent=t(9);
- const p=db.get(focusId),tree=$('tree');tree.replaceChildren();
+ const p=db.get(focusId),tree=$('tree');tree.textContent='';
  $('title').textContent=p.name||p.id;
  ['fit','edit','save','apply','cancel'].forEach((id,i)=>$(id).textContent=tr([0,1,2,7,8][i]));
  branches();graph(center);results();

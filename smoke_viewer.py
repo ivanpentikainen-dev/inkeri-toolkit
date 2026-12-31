@@ -38,4 +38,25 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.click('#all')
     assert page.locator('#results button').count() == 8
     assert not errors, errors
+    # Force three horizontal sheets and check the rendered document.
+    import json
+    import fitz
+    family = Path(tmp) / 'wide.json'
+    family.write_text(json.dumps(dict(inkeri=1, people=[
+        dict(id=f'Z{i}', name=f'Example {i}', birth='', death='', place='',
+             parents=['Z0'] if i else [], partners=[]) for i in range(10)
+    ])), encoding='utf-8')
+    page.set_input_files('#file', family)
+    page.wait_for_function("document.querySelector('h1').textContent==='Example 0'")
+    with fitz.open(stream=page.pdf(prefer_css_page_size=True), filetype='pdf') as pdf:
+        assert len(pdf) == 3
+        cards = []
+        for sheet in pdf:
+            assert abs(sheet.rect.width - 1191) < 3
+            assert abs(sheet.rect.height - 842) < 3
+            names = [s for s in sheet.get_text().splitlines() if s.startswith('Example ')]
+            assert names
+            cards.extend(names)
+        assert sorted(cards) == [f'Example {i}' for i in range(10)]
+    assert not errors, errors
     browser.close()

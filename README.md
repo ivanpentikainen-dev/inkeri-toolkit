@@ -1,4 +1,4 @@
-# Inkeri Toolkit 0.5.0
+# Inkeri Toolkit 0.5.1
 
 [Open the live viewer](https://ivanpentikainen-dev.github.io/inkeri-toolkit/)
 
@@ -14,7 +14,7 @@ Download Inkeri.html and open the saved file in a modern browser with JavaScript
 
 The interactive view shows multiple generations. It reads INDI names, birth dates and places, death dates and FAM relationships (HUSB, WIFE, CHIL, FAMS, FAMC). Dates remain as written. Family members are shown as recorded, without distinguishing adoption or biological parentage. Only explicit MARR events other than MARR N establish a spouse link on GEDCOM import. Shared children alone do not. Missing pointers are counted. Unsupported tags including notes, sources and media are ignored. Convert legacy encodings to UTF-8 first. Keep the original file. The viewer does not rewrite GEDCOM or validate the full standard.
 
-The Python checks and exports below remain command-line tools. Optional viewer smoke tests use Playwright for Python with Chromium (run python smoke_viewer.py).
+The Python checks and exports below remain command-line tools. Optional viewer smoke tests use PyMuPDF and Playwright for Python with Chromium (run python smoke_viewer.py).
 
 Check genealogy tables before importing or sharing them. Runs locally with Python 3.9+ and the standard library. No network calls, edits or identity matching.
 
