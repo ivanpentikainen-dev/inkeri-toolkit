@@ -1,5 +1,6 @@
 """Read-only integrity checks for genealogical CSV tables."""
 import argparse
+from family import analyze, normalize, render
 import csv
 import datetime
 import json
@@ -19,7 +20,7 @@ def date(value):
     return None
 
 
-def audit(folder, id_pattern=None):
+def audit(folder, id_pattern=None, *, aliases=None, output=None):
     descriptive = []
     issues, tables = [], {}
     skipped = 0
@@ -65,21 +66,37 @@ def audit(folder, id_pattern=None):
                     if row['A'] and row['A'] == row['B']:
                         flag(name, line, 'self_link')
     counts = {name: len(rows) for name, rows in tables.items()}
-    return dict(unique_keys=counts, non_id_fields=descriptive, unparsed_dates=skipped, issues=issues)
+    summary, graph = analyze(tables, date, aliases or {})
+    if output and not issues and not summary['family_warnings']:
+        files = render(*graph)
+        output.mkdir(parents=True, exist_ok=False)
+        for filename, content in files.items():
+            (output / filename).write_text(content, encoding='utf-8')
+        summary['exported'] = list(files)
+    return dict(**summary, unique_keys=counts, non_id_fields=descriptive, unparsed_dates=skipped, issues=issues)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder', type=Path)
     parser.add_argument('--id-pattern', help='Full regex for person IDs in mixed tables')
+    parser.add_argument('--export', type=Path, help='New directory for GEDCOM and DOT')
+    parser.add_argument('--alias', action='append', default=[], help='Variant=Canonical surname')
     args = parser.parse_args()
+    aliases = {}
+    for pair in args.alias:
+        parts = pair.split('=')
+        if len(parts) != 2 or not all(len(x.split()) == 1 for x in parts):
+            parser.error('Expected Variant=Canonical')
+        aliases[normalize(parts[0])] = normalize(parts[1])
     try:
-        report = audit(args.folder, re.compile(args.id_pattern) if args.id_pattern else None)
+        report = audit(args.folder, re.compile(args.id_pattern) if args.id_pattern else None,
+                       aliases=aliases, output=args.export)
     except (OSError, ValueError, csv.Error, re.error) as exc:
         print(exc, file=sys.stderr)
         return 2
     print(json.dumps(report, indent=2))
-    return int(bool(report['issues']))
+    return int(bool(report['issues'] or report['family_warnings']))
 
 
 if __name__ == '__main__':

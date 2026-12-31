@@ -41,3 +41,37 @@ class Checks(unittest.TestCase):
         report = audit(self.root, r'X[0-9]+')
         self.assertEqual(report['non_id_fields'], [{'line': 2, 'side': 'A'}])
         self.assertEqual([i['code'] for i in report['issues']], ['unknown_B'])
+
+    def test_alias(self):
+        self.check('people','ID,name,birth\nX1,Ada Kallin,1810-01-01\nX2,Ada Kallinen,1810-01-01')
+        result = audit(self.root, aliases={'kallin': 'kallinen'})
+        self.assertEqual(result['duplicate_candidates'], [['X1','X2','same_birth']])
+        self.assertEqual(result['unique_keys']['people'], 2)
+
+    def test_cycle(self):
+        self.check('links','row,A,relationship,B\n1,X1,parent,X2\n2,X2,parent,X1')
+        out = self.root / 'out'
+        codes = [x[0] for x in audit(self.root, output=out)['family_warnings']]
+        self.assertIn('ancestry_cycle', codes)
+        self.assertIn('parent_not_older', codes)
+        self.assertFalse(out.exists())
+
+    def test_export(self):
+        self.check('links','row,A,Отношение,B,Достоверность\n1,X1,мать,X2,документально\n2,X2,отец,X1,возможно')
+        out = self.root / 'out'
+        self.assertEqual(audit(self.root, output=out)['parent_edges'], 1)
+        ged = (out / 'tree.ged').read_text(encoding='utf-8')
+        for line in ['1 WIFE @I1@', '1 CHIL @I2@','1 FAMC @F1@','1 FAMS @F1@','2 DATE 4 MAY 1839']:
+            self.assertIn(line, ged)
+        self.assertIn('"X1" -> "X2"', (out / 'tree.dot').read_text())
+        with self.assertRaises(FileExistsError):
+            audit(self.root, output=out)
+
+    def test_conflicting_dates(self):
+        self.check('people','ID,name,birth\nX1,Ada K,1810-01-01\nX2,Ada K,1830-01-01')
+        self.assertFalse(audit(self.root)['duplicate_candidates'])
+
+    def test_many_parents(self):
+        self.check('people','ID\nX1\nX2\nX3\nX4')
+        self.check('links','row,A,relationship,B\n1,X1,parent,X4\n2,X2,parent,X4\n3,X3,parent,X4')
+        self.assertEqual(audit(self.root)['family_warnings'], [['multiple_parents','X4']])
