@@ -1,6 +1,6 @@
 """Read-only integrity checks for genealogical CSV tables."""
 import argparse
-from family import analyze, normalize, render
+from family import clean_date, analyze, normalize, render
 import csv
 import datetime
 import json
@@ -50,7 +50,7 @@ def audit(folder, id_pattern=None, *, aliases=None, output=None):
                     continue
                 rows[uid] = row
                 if name == 'people':
-                    raw = [row.get(k, row.get(ru, '')) for k, ru in
+                    raw = [clean_date(row.get(k) or row.get(ru, '')) for k, ru in
                            [('birth', 'Рождение'), ('death', 'Смерть')]]
                     birth, death = map(date, raw)
                     skipped += sum(bool(v) and d is None for v, d in zip(raw, (birth, death)))
@@ -80,7 +80,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder', type=Path)
     parser.add_argument('--id-pattern', help='Full regex for person IDs in mixed tables')
-    parser.add_argument('--export', type=Path, help='New directory for GEDCOM and DOT')
+    parser.add_argument('--export', type=Path, help='New directory for GEDCOM, JSON and DOT')
     parser.add_argument('--alias', action='append', default=[], help='Variant=Canonical surname')
     args = parser.parse_args()
     aliases = {}

@@ -75,3 +75,27 @@ class Checks(unittest.TestCase):
         self.check('people','ID\nX1\nX2\nX3\nX4')
         self.check('links','row,A,relationship,B\n1,X1,parent,X4\n2,X2,parent,X4\n3,X3,parent,X4')
         self.assertEqual(audit(self.root)['family_warnings'], [['multiple_parents','X4']])
+
+    def test_partial_dates_and_spouse(self):
+        import json
+        self.check('people','ID,name,birth,death\nX1,A,~1810-02,None\nX2,B,1820?,')
+        self.check('links','row,A,relationship,B,confidence\n1,X1,spouse,X2,documented\n2,X2,parent,X1,possible')
+        out = self.root / 'out'
+        report = audit(self.root, output=out)
+        self.assertEqual(report['spouse_edges'], 1)
+        self.assertEqual(report['parent_edges'], 0)
+        self.assertEqual(report['unparsed_dates'], 2)
+        ged = (out / 'tree.ged').read_text(encoding='utf-8')
+        for line in ['1 MARR Y', '2 DATE ABT FEB 1810', '3 PHRASE 1820?']:
+            self.assertIn(line, ged)
+        data = json.loads((out / 'tree.json').read_text(encoding='utf-8'))
+        self.assertEqual(data['evidence'][1]['level'], 'possible')
+        self.assertEqual(data['people'][0]['death'], '')
+        self.assertEqual(data['people'][0]['partners'], ['X2'])
+
+    def test_coparents(self):
+        self.check('people','ID\nX1\nX2\nX3')
+        self.check('links','row,A,relationship,B\n1,X1,parent,X3\n2,X2,parent,X3')
+        out = self.root / 'out'
+        audit(self.root, output=out)
+        self.assertNotIn('1 MARR', (out / 'tree.ged').read_text())

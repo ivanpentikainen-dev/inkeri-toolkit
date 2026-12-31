@@ -1,7 +1,7 @@
 <!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>Inkeri Toolkit · 0.4.0</title>
+<title>Inkeri Toolkit · 0.5.0</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#153e35;font:16px system-ui}
 main,header{max-width:1120px;margin:auto;padding:20px 4%}header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -24,24 +24,26 @@ g[role]{cursor:pointer}g[role]:hover rect,g[role]:focus rect{stroke:#b75b27;stro
 dialog{border:none;border-radius:20px;color:inherit;width:min(410px,94%)}dialog::backdrop{background:#102e2899}
 label,label input{display:block;width:100%;margin:7px 0 15px}
 @page{size:A3 landscape;margin:10mm}
+#pages{display:none}#branches{width:100%;margin-top:12px}details{margin-top:14px;overflow-wrap:anywhere}
 @media print{
- header,main>:not(#tree),dialog{display:none!important}
- main,#tree{max-width:none;max-height:none;overflow:visible;margin:0;padding:0;border:none;background:white}
- #tree svg{width:398mm!important;height:274mm!important}
+ header,main{display:none!important}#pages{display:block;background:white}
+ #pages section{break-after:page;font-size:10pt;white-space:nowrap;overflow:hidden}
+ #pages section:last-child{break-after:auto}
+ #pages svg{width:395mm!important;height:260mm!important;overflow:hidden}
 }
 </style>
-<header><strong>Inkeri <small>Toolkit 0.4</small></strong><button id="demo"></button><button id="open"></button>
+<header><strong>Inkeri <small>Toolkit 0.5</small></strong><button id="demo"></button><button id="open"></button>
 <input hidden type="file" id="file" accept=".ged,.gedcom,.txt,.json"><select id="lang" aria-label="Language"><option value="ru">Русский</option><option value="fi">Suomi</option><option value="en">English</option></select></header>
 <main><small id="status"></small><h1 id="title"></h1><nav><button id="back">←</button><input id="search" type="search" autocomplete="off"><button id="all"></button></nav>
-<div id="results"></div><div role="alert" id="msg"></div><nav id="tools">
+<div id="results"></div><div role="alert" id="msg"></div><select id="branches" aria-label="Family"></select><nav id="tools">
 <button id="minus">−</button><button id="fit"></button><button id="plus">+</button>
 <button id="edit"></button><button id="save"></button><button id="pdf">PDF</button></nav>
 <dialog id="dialog"><form id="form">
-<label><b></b><input required maxlength="160" id="nm"></label>
+<label><b></b><input required  id="nm"></label>
 <label><b></b><input id="born"></label><label><b></b><input id="where"></label><label><b></b><input id="died"></label>
 <nav><button class="active" id="apply"></button><button id="cancel" type="button"></button></nav>
 </form></dialog>
-<section id="tree"></section><footer id="info"></footer></main>
+<section id="tree"></section><details><summary id="ehead"></summary><ul id="proof"></ul></details><footer id="info"></footer></main><div id="pages"></div>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -52,15 +54,15 @@ en:['Demo','Open GEDCOM','People','Search by name or ID','All','Parents','Childr
 function person(id,name,birth='',place='',death=''){
  return {id,name,birth,place,death,parents:new Set(),children:new Set(),partners:new Set()};
 }
-function connect(db,adults,kids){
+function connect(db,adults,kids,married=true){
  for(const a of adults){
-  for(const b of adults)if(a!==b)db.get(a).partners.add(b);
+  for(const b of adults)if(married&&a!==b)db.get(a).partners.add(b);
   for(const c of kids)if(a!==c){db.get(a).children.add(c);db.get(c).parents.add(a)}
  }
 }
 function parse(text){
  const db=new Map(), families=new Map(),refs=[];
- let p,f,event,miss=0;
+ let p,f,event,sub,miss=0;
  for(const line of text.replace(/^\uFEFF/,'').split(/\r\n?|\n/)){
   const m=line.trim().match(/^(\d+)\s+(?:(@[^@\s]+@)\s+)?(\w+)(?:\s+(.*))?$/);
   if(!m)continue;
@@ -72,7 +74,8 @@ function parse(text){
    if(tag==='INDI')db.set(id,p=person(id,''));
    if(tag==='FAM')families.set(id,f={adults:new Set(),kids:new Set()});
   }else if(level==='1'){
-   event=tag;
+   event=tag;sub=null;
+   if(f&&tag==='MARR'&&v!=='N')f.married=true;
    if(p){
     if(tag==='NAME'&&!p.name)p.name=v.replaceAll('/','').replace(/^@@/,'@').trim();
     if(tag==='FAMC'||tag==='FAMS')refs.push([v,tag==='FAMC'?'kids':'adults',p.id]);
@@ -81,7 +84,11 @@ function parse(text){
     if(!v||v==='@VOID@')miss++;
     else f[tag==='CHIL'?'kids':'adults'].add(v);
    }
+  }else if(level==='3'&&p&&sub==='DATE'&&tag==='PHRASE'){
+   if(event==='BIRT')p.birth=v.replace(/^@@/,'@');
+   if(event==='DEAT')p.death=v.replace(/^@@/,'@');
   }else if(level==='2'&&p){
+   sub=tag;
    if(event==='BIRT'&&tag==='DATE')p.birth=v;
    if(event==='BIRT'&&tag==='PLAC')p.place=v;
    if(event==='DEAT'&&tag==='DATE')p.death=v;
@@ -89,16 +96,16 @@ function parse(text){
  }
  if(!db.size)throw Error();
  for(const [id,k,x] of refs)if(families.has(id))families.get(id)[k].add(x);else miss++;
- for(const {adults,kids} of families.values()){
+ for(const {adults,kids,married=false} of families.values()){
   for(const group of [adults,kids])for(const x of group)if(!db.has(x)){group.delete(x);miss++}
-  connect(db,adults,kids);
+  connect(db,adults,kids,married);
  }
  return {db,miss};
 }
 let db,focusId,trail=[],demo,miss,show=false,seq=0;
 const t=i=>words[$('lang').value][i];
 function load(data,isDemo){
- dirty=false;db=data.db;miss=data.miss;demo=isDemo;trail=[];focusId=db.keys().next().value;
+ dirty=false;db=data.db;miss=data.miss;demo=isDemo;trail=[];groups=components(db);focusId=groups[0][0];evidence=data.evidence||[];
  $('msg').textContent='';reset();draw();
 }
 function sample(){
@@ -138,10 +145,83 @@ const extra={
 };
 const tr=i=>extra[$('lang').value][i];
 let zoom=1,scene,W,H,dirty=false;
+let groups=[],evidence=[],half=80,step=216;
+const labels=()=>({
+ ru:['Ветвь','Без связей','Связи из исходной таблицы','Нет оценок достоверности','Страницы','Уровень не указан'],
+ fi:['Haara','Ei yhteyksiä','Lähdetaulukon suhteet','Ei varmuustietoja','Sivut','Ei arviota'],
+ en:['Branch','Unlinked','Source relationships','No confidence data','Pages','Unrated']
+})[$('lang').value];
+function components(map){
+ const seen=new Set(),out=[];
+ for(const start of map.keys()){
+  if(seen.has(start))continue;
+  const ids=new Set([start]);
+  for(const id of ids){
+   seen.add(id);
+   const p=map.get(id);
+   for(const set of [p.children,p.parents,p.partners])for(const k of set)ids.add(k)
+  }
+  out.push([...ids])
+ }
+ return out.sort((a,b)=>b.length-a.length)
+}
+function branches(){
+ const l=labels(),sel=$('branches');
+ sel.replaceChildren();
+ groups.forEach((g,i)=>{
+  const o=document.createElement('option');
+  o.value=i;o.textContent=(g.length===1?l[1]:l[0]+' '+(i+1)+' · '+g.length)+' — '+(db.get(g[0]).name||g[0])+' · '+g[0];
+  sel.append(o)
+ });
+ sel.value=groups.findIndex(g=>g.includes(focusId));
+ $('ehead').textContent=l[2];
+ const list=$('proof');list.replaceChildren();
+ for(const r of evidence){
+  if(r.a!==focusId&&r.b!==focusId)continue;
+  const item=document.createElement('li');
+  item.textContent='#'+r.row+' · '+r.a+' → '+r.b+' · '+r.role+' · '+(r.level||l[5]);list.append(item)
+ }
+ if(!list.childElementCount)list.textContent=l[3]
+}
+$('branches').onchange=()=>{
+ trail.push(focusId);focusId=groups[+$('branches').value][0];reset();draw()
+};
+function wrapName(name){
+ const lines=[];
+ for(const token of name.trim().split(/\s+/)){
+  let word=token;
+  if(lines.length&&lines.at(-1).length+word.length<23){lines[lines.length-1]+=' '+word;continue}
+  while(word.length>23){lines.push(word.slice(0,23));word=word.slice(23)}
+  lines.push(word)
+ }
+ return lines
+}
+function tiles(){
+ const pages=[],cw=300*Math.min(4,Math.round((W-24)/300)),ch=step*Math.max(1,Math.floor(830/step));
+ for(let y=0;y<H;y+=ch)for(let x=0;x<W-24;x+=cw)
+  pages.push([x+12,y,cw,ch]);
+ return pages
+}
+function printPages(){
+ const holder=$('pages');holder.replaceChildren();
+ const boxes=tiles();
+ boxes.forEach((b,i)=>{
+  const sheet=document.createElement('section'),g=scene.cloneNode(true);
+  g.setAttribute('viewBox',b.join(' '));
+  sheet.textContent=$('branches').selectedOptions[0].textContent+' · '+(i+1)+' / '+boxes.length;
+  sheet.append(g);holder.append(sheet)
+ })
+}
+window.onbeforeprint=printPages;
+window.onafterprint=()=>$('pages').replaceChildren();
+
 function layout(){
+ const group=groups.find(g=>g.includes(focusId));
+ half=54+11*Math.max(...group.map(k=>wrapName(db.get(k).name||k).length));
+ step=2*half+64;
  const levels=new Map(),rows=new Map();
  let x=0,bad=false;
- for(const start of db.keys()){
+ for(const start of [group[0]]){
   if(levels.has(start))continue;
   const queue=[start];levels.set(start,0);
   let min=0;
@@ -160,11 +240,11 @@ function layout(){
    if(!lines.has(l))lines.set(l,[]);
    lines.get(l).push(id)
   }
-  const width=Math.max(...Array.from(lines.values(),r=>r.length))*228;
-  for(const [l,line] of lines)line.forEach((id,i)=>rows.set(id,[x+width/2+(i-(line.length-1)/2)*228+12,76+l*168]));
+  const width=Math.max(...Array.from(lines.values(),r=>r.length))*300;
+  for(const [l,line] of lines)line.forEach((id,i)=>rows.set(id,[x+162+(i+Math.floor((width/300-line.length)/2))*300,step/2+l*step]));
   x+=width+34
  }
- return {rows,bad,width:x-10,height:Array.from(rows.values()).reduce((a,r)=>Math.max(a,r[1]),0)+76};
+ return {rows,bad,width:x-10,height:Array.from(rows.values()).reduce((a,r)=>Math.max(a,r[1]),0)+step/2};
 }
 function scale(value,center){
  const box=$('tree'),old=zoom;
@@ -184,32 +264,38 @@ function graph(center=false){
   parent.append(node);return node
  }
  box.replaceChildren();scene=svg('svg',{viewBox:'0 0 '+W+' '+H},box);
- for(const [id,p] of db){
-  const [x,y]=rows.get(id);
+ for(const id of rows.keys()){
+  const p=db.get(id);const [x,y]=rows.get(id);
   for(const key of p.children){
    const [u,v]=rows.get(key),mid=(y+v)/2;
-   svg('path',{d:'M'+x+' '+(y+52)+' C'+x+' '+mid+' '+u+' '+mid+' '+u+' '+(v-52),stroke:'#507664',fill:'none','stroke-width':2})
+   svg('path',{d:'M'+x+' '+(y+half)+' C'+x+' '+mid+' '+u+' '+mid+' '+u+' '+(v-half),stroke:'#507664',fill:'none','stroke-width':2})
   }
   for(const key of p.partners)if(id<key){
    const [u,v]=rows.get(key);
-   svg('path',{d:'M'+x+' '+(y-52)+' V'+(y-65)+' H'+u+' V'+(v-52),stroke:'#aa632f','stroke-dasharray':'5 3',fill:'none','stroke-width':2})
+   svg('path',{d:'M'+x+' '+(y-half)+' V'+(y-half-13)+' H'+u+' V'+(v-half),stroke:'#aa632f','stroke-dasharray':'5 3',fill:'none','stroke-width':2})
   }
  }
- for(const [id,p] of db){
-  const [x,y]=rows.get(id),active=id===focusId;
+ for(const id of rows.keys()){
+  const p=db.get(id);const [x,y]=rows.get(id),active=id===focusId;
   const g=svg('g',{transform:'translate('+x+' '+y+')',role:'button',tabindex:0,'aria-label':p.name||id});
   svg('title',{},g).textContent=[p.name,p.birth,p.place,p.death,id].filter(Boolean).join(' · ');
-  svg('rect',{x:-104,y:-52,width:208,height:104,rx:13,fill:active?'#154f42':'#fffefa',stroke:'#9eb7aa'},g);
+  svg('rect',{x:-138,y:-half,width:276,height:2*half,rx:13,fill:active?'#154f42':'#fffefa',stroke:'#9eb7aa'},g);
   const dates=(p.birth||'')+(p.death?' † '+p.death:'');
-  [p.name||id,dates,p.place||id].forEach((value,i)=>{
-   const limit=i?24:19;
-   svg('text',{y:-18+i*24,'text-anchor':'middle',fill:active?'white':'#163f36','font-family':i?'system-ui':'Georgia','font-size':i?12:17},g).textContent=value.length>limit?value.slice(0,limit-1)+'…':value
+  const parts=wrapName(p.name||id);
+  [...parts,dates,p.place||id].forEach((value,i)=>{
+   const title=i<parts.length;
+   const node=svg('text',{y:(i-(parts.length+1)/2)*22+5,'text-anchor':'middle',fill:active?'white':'#163f36','font-family':title?'Georgia':'system-ui','font-size':title?17:13},g);
+   node.textContent=value;
+   if(node.getComputedTextLength&&node.getComputedTextLength()>256){
+    node.setAttribute('lengthAdjust','spacingAndGlyphs');node.setAttribute('textLength',256)
+   }
   });
   const select=()=>{if(id!==focusId){trail.push(focusId);focusId=id;reset();draw(true)}else $('edit').click()};
   g.onclick=select;g.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();select()}}
  }
  $('info').textContent=tr(9)+(bad?' '+tr(10):'');
- if(center)scale(zoom,rows.get(focusId));else fit()
+ $('pdf').textContent='PDF · '+labels()[4]+' '+tiles().length;
+ if(center)scale(Math.max(.75,zoom),rows.get(focusId));else fit()
 }
 $('plus').onclick=()=>scale(zoom*1.35);
 $('minus').onclick=()=>scale(zoom/1.35);
@@ -238,21 +324,23 @@ $('form').onsubmit=e=>{
  dirty=true;$('dialog').close();draw(true)
 };
 function snapshot(){
- return JSON.stringify({inkeri:1,people:Array.from(db.values(),p=>({...p,parents:[...p.parents],partners:[...p.partners],children:undefined}))})
+ return JSON.stringify({inkeri:1,evidence,people:Array.from(db.values(),p=>({...p,parents:[...p.parents],partners:[...p.partners],children:undefined}))})
 }
 function restore(text){
  const data=JSON.parse(text),map=new Map();
  if(data.inkeri!==1||!Array.isArray(data.people)||!data.people.length)throw Error();
  for(const p of data.people){
   if(!p.id||map.has(p.id)||!['id',...props].every(k=>typeof p[k]==='string'))throw Error();
-  map.set(p.id,person(p.id,p.name,p.birth,p.place,p.death))
+  map.set(p.id,person(p.id,p.name,p.birth==='None'?'':p.birth,p.place,p.death==='None'?'':p.death))
  }
  for(const p of data.people){
   if(!Array.isArray(p.parents)||!Array.isArray(p.partners))throw Error();
   for(const a of p.parents)connect(map,[a],[p.id]);
   for(const b of p.partners)connect(map,[p.id,b],[])
  }
- return {db:map,miss:0}
+ const records=data.evidence||[];
+ if(!Array.isArray(records)||records.some(r=>!map.has(r.a)||!map.has(r.b)||typeof r.level!=='string'))throw Error();
+ return {db:map,miss:0,evidence:records}
 }
 $('save').onclick=()=>{
  const link=document.createElement('a');link.download='Inkeri.json';
@@ -271,7 +359,7 @@ function draw(center=false){
  const p=db.get(focusId),tree=$('tree');tree.replaceChildren();
  $('title').textContent=p.name||p.id;
  ['fit','edit','save','apply','cancel'].forEach((id,i)=>$(id).textContent=tr([0,1,2,7,8][i]));
- graph(center);results();
+ branches();graph(center);results();
 }
 $('lang').onchange=()=>draw();$('demo').onclick=()=>{if(discard())sample()};$('open').onclick=()=>$('file').click();
 $('all').onclick=()=>{show=!show;$('search').value='';results()};
